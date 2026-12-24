@@ -1,0 +1,329 @@
+--[[
+H-HUB · EXECUTOR CHECK v1.1 (bản cho di động)
+Loại: LocalScript chạy bằng executor (script tạm để chẩn đoán, không đổi gì trong game).
+Cách dùng: vào game, đứng gần quái (~300 stud) rồi chạy. Bảng hiện NGAY, mỗi bước cập nhật trực tiếp.
+]]
+
+if not game:IsLoaded() then game.Loaded:Wait() end
+
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+------------------------------------------------------------------
+-- GUI TRƯỚC TIÊN (để chắc chắn thấy script đang chạy)
+------------------------------------------------------------------
+local function pickParent()
+    local ok, ui = pcall(function() return gethui and gethui() end)
+    if ok and ui then return ui end
+    local ok2, core = pcall(function() return game:GetService("CoreGui") end)
+    if ok2 and core then return core end
+    return PlayerGui
+end
+
+local parent = pickParent()
+for _, p in ipairs({ PlayerGui, parent }) do
+    local old = p:FindFirstChild("HHubExecutorCheck")
+    if old then old:Destroy() end
+end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "HHubExecutorCheck"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 1000
+local okParent = pcall(function() gui.Parent = parent end)
+if not okParent or not gui.Parent then gui.Parent = PlayerGui end
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0.92, 0, 0.88, 0)
+frame.Position = UDim2.new(0.04, 0, 0.06, 0)
+frame.BackgroundColor3 = Color3.fromRGB(6, 12, 24)
+frame.BackgroundTransparency = 0.05
+frame.BorderSizePixel = 0
+frame.Parent = gui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -90, 0, 30)
+title.Position = UDim2.fromOffset(10, 0)
+title.BackgroundTransparency = 1
+title.Text = "H-HUB EXECUTOR CHECK v1.1 · đang chạy..."
+title.TextColor3 = Color3.fromRGB(0, 200, 255)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 14
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = frame
+
+local close = Instance.new("TextButton")
+close.Size = UDim2.fromOffset(64, 28)
+close.Position = UDim2.new(1, -74, 0, 3)
+close.BackgroundColor3 = Color3.fromRGB(190, 50, 70)
+close.Text = "Đóng"
+close.TextColor3 = Color3.new(1, 1, 1)
+close.Font = Enum.Font.GothamBold
+close.TextSize = 12
+close.BorderSizePixel = 0
+close.Parent = frame
+close.Activated:Connect(function() gui:Destroy() end)
+
+local scroll = Instance.new("ScrollingFrame")
+scroll.Size = UDim2.new(1, -20, 1, -80)
+scroll.Position = UDim2.fromOffset(10, 70)
+scroll.BackgroundColor3 = Color3.fromRGB(10, 22, 42)
+scroll.BorderSizePixel = 0
+scroll.ScrollBarThickness = 6
+scroll.CanvasSize = UDim2.new()
+scroll.AutomaticCanvasSize = Enum.AutomaticSize.XY
+scroll.ScrollingDirection = Enum.ScrollingDirection.XY
+scroll.Parent = frame
+
+local box = Instance.new("TextBox")
+box.Size = UDim2.new(1, 0, 0, 0)
+box.AutomaticSize = Enum.AutomaticSize.XY
+box.BackgroundTransparency = 1
+box.MultiLine = true
+box.ClearTextOnFocus = false
+box.TextEditable = true
+box.TextWrapped = false
+box.TextXAlignment = Enum.TextXAlignment.Left
+box.TextYAlignment = Enum.TextYAlignment.Top
+box.Font = Enum.Font.Code
+box.TextSize = 14
+box.TextColor3 = Color3.fromRGB(232, 244, 255)
+box.Text = "Đang khởi động..."
+box.Parent = scroll
+
+local lines = {}
+local function refresh()
+    box.Text = table.concat(lines, "\n")
+end
+local function log(text)
+    lines[#lines + 1] = tostring(text)
+    pcall(print, "[CHECK] " .. tostring(text))
+    pcall(refresh)
+end
+
+local copyBtn = Instance.new("TextButton")
+copyBtn.Size = UDim2.new(1, -20, 0, 30)
+copyBtn.Position = UDim2.fromOffset(10, 34)
+copyBtn.BackgroundColor3 = Color3.fromRGB(25, 105, 255)
+copyBtn.Text = "SAO CHÉP KẾT QUẢ (bấm khi chạy xong)"
+copyBtn.TextColor3 = Color3.new(1, 1, 1)
+copyBtn.Font = Enum.Font.GothamBold
+copyBtn.TextSize = 13
+copyBtn.BorderSizePixel = 0
+copyBtn.Parent = frame
+copyBtn.Activated:Connect(function()
+    local report = table.concat(lines, "\n")
+    if setclipboard then
+        pcall(setclipboard, report)
+        copyBtn.Text = "ĐÃ SAO CHÉP ✓"
+    else
+        copyBtn.Text = "Không có setclipboard: chạm giữ vào chữ để copy"
+    end
+end)
+
+pcall(function()
+    game:GetService("StarterGui"):SetCore("SendNotification", {
+        Title = "H-HUB CHECK", Text = "Script đã chạy, đang kiểm tra...", Duration = 4,
+    })
+end)
+
+------------------------------------------------------------------
+-- TỪNG BƯỚC (mỗi bước bọc pcall, lỗi bước nào chỉ báo bước đó)
+------------------------------------------------------------------
+local function step(name, fn)
+    local ok, err = pcall(fn)
+    if not ok then log("!! Lỗi ở bước '" .. name .. "': " .. tostring(err)) end
+end
+
+local function has(name)
+    local value
+    pcall(function()
+        local env = (getgenv and getgenv()) or _G
+        value = env[name]
+        if value == nil then value = getfenv()[name] end
+    end)
+    return type(value) == "function"
+end
+
+log("=== H-HUB EXECUTOR CHECK v1.1 ===")
+
+step("thông tin", function()
+    local name, version = "không có identifyexecutor", ""
+    if identifyexecutor then
+        local ok, a, b = pcall(identifyexecutor)
+        if ok then name, version = tostring(a), tostring(b or "") end
+    end
+    log("Executor: " .. name .. " " .. version)
+    log("PlaceId: " .. tostring(game.PlaceId))
+    log("Nền tảng: " .. (game:GetService("UserInputService").TouchEnabled and "cảm ứng/di động" or "máy tính"))
+    log("GUI đang đặt ở: " .. tostring(gui.Parent and gui.Parent.Name))
+end)
+
+step("danh sách hàm", function()
+    log("")
+    log("--- HÀM EXECUTOR ---")
+    local list = {
+        "hookmetamethod", "hookfunction", "getnamecallmethod", "setnamecallmethod", "getrawmetatable",
+        "setreadonly", "make_writeable", "newcclosure", "checkcaller",
+        "isnetworkowner", "setsimulationradius", "sethiddenproperty", "gethiddenproperty",
+        "fireproximityprompt", "firetouchinterest", "fireclickdetector", "mouse1click",
+        "readfile", "writefile", "isfile", "isfolder", "makefolder", "delfile",
+        "gethui", "getgenv", "setclipboard", "request", "http_request", "loadstring",
+        "getconnections", "getgc", "firesignal", "cloneref",
+    }
+    local missing = {}
+    for _, fname in ipairs(list) do
+        local ok = has(fname)
+        log(string.format("%-22s %s", fname, ok and "CÓ" or "KHÔNG"))
+        if not ok then missing[#missing + 1] = fname end
+    end
+    log("Thiếu: " .. (#missing > 0 and table.concat(missing, ", ") or "không thiếu gì"))
+end)
+
+step("remote đánh", function()
+    log("")
+    log("--- REMOTE ĐÁNH ---")
+    local found = 0
+    for _, d in ipairs(ReplicatedStorage:GetDescendants()) do
+        if d:IsA("BaseRemoteEvent") and (d.Name:find("RegisterAttack") or d.Name:find("RegisterHit")) then
+            log(d:GetFullName() .. " (" .. d.ClassName .. ")")
+            found = found + 1
+        end
+    end
+    if found == 0 then log("Không thấy RegisterAttack/RegisterHit") end
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local commF = remotes and remotes:FindFirstChild("CommF_")
+    log("CommF_: " .. (commF and commF.ClassName or "KHÔNG THẤY"))
+end)
+
+local function ownershipReport(label)
+    local folder = Workspace:FindFirstChild("Enemies")
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    if not folder or not root then
+        log(label .. ": không có Workspace.Enemies hoặc chưa có nhân vật")
+        return
+    end
+    local total, owned, notOwned, unknown, ageReadable, ageZero = 0, 0, 0, 0, 0, 0
+    for _, mob in ipairs(folder:GetChildren()) do
+        local hum = mob:FindFirstChildOfClass("Humanoid")
+        local part = mob:FindFirstChild("HumanoidRootPart")
+        if hum and part and hum.Health > 0 and (part.Position - root.Position).Magnitude <= 300 then
+            total = total + 1
+            if isnetworkowner then
+                local ok, r = pcall(isnetworkowner, part)
+                if ok then
+                    if r then owned = owned + 1 else notOwned = notOwned + 1 end
+                else
+                    unknown = unknown + 1
+                end
+            else
+                unknown = unknown + 1
+            end
+            local okAge, age = pcall(function() return part.ReceiveAge end)
+            if okAge and type(age) == "number" then
+                ageReadable = ageReadable + 1
+                if age == 0 then ageZero = ageZero + 1 end
+            end
+        end
+    end
+    log(string.format("%s: %d quái | isnetworkowner: sở hữu %d / không %d / không rõ %d | ReceiveAge đọc được %d (=0: %d)",
+        label, total, owned, notOwned, unknown, ageReadable, ageZero))
+end
+
+step("sở hữu quái (trước)", function()
+    log("")
+    log("--- QUYỀN SỞ HỮU QUÁI (300 stud) ---")
+    ownershipReport("Trước khi mở rộng simulation radius")
+end)
+
+step("mở rộng simulation radius", function()
+    if setsimulationradius then
+        log("setsimulationradius: " .. tostring(pcall(setsimulationradius, math.huge, math.huge)))
+    end
+    if sethiddenproperty then
+        log("sethiddenproperty SimulationRadius: " .. tostring(pcall(sethiddenproperty, LocalPlayer, "SimulationRadius", math.huge)))
+    end
+    if gethiddenproperty then
+        local ok, v = pcall(gethiddenproperty, LocalPlayer, "SimulationRadius")
+        log("SimulationRadius hiện tại: " .. (ok and tostring(v) or "không đọc được"))
+    end
+    if not (setsimulationradius or sethiddenproperty) then
+        log("Không có hàm mở rộng simulation radius")
+    end
+end)
+
+task.wait(3)
+step("sở hữu quái (sau)", function()
+    ownershipReport("Sau 3 giây mở rộng simulation radius")
+end)
+
+------------------------------------------------------------------
+-- TEST HOOK (để CUỐI, vì dễ gây treo trên một số executor)
+------------------------------------------------------------------
+log("")
+log("--- TEST HOOK __namecall (nếu treo ở đây: executor không hook được) ---")
+log("Đang test hookmetamethod...")
+
+step("hookmetamethod", function()
+    if not (hookmetamethod and getnamecallmethod) then
+        log("hookmetamethod: KHÔNG THỂ (thiếu hookmetamethod hoặc getnamecallmethod)")
+        return
+    end
+    local bindable = Instance.new("BindableEvent")
+    local count = 0
+    local old
+    local function handler(self, ...)
+        if self == bindable and getnamecallmethod() == "Fire" then count = count + 1 end
+        return old(self, ...)
+    end
+    local wrapped = newcclosure and newcclosure(handler) or handler
+    old = hookmetamethod(game, "__namecall", wrapped)
+    pcall(function() bindable:Fire(1) end)
+    pcall(function() bindable:Fire(2) end)
+    pcall(function() hookmetamethod(game, "__namecall", old) end)
+    bindable:Destroy()
+    log("hookmetamethod: " .. (count >= 2 and ("HOẠT ĐỘNG (" .. count .. "/2)") or ("cài được nhưng bắt " .. count .. "/2")))
+end)
+
+log("Đang test getrawmetatable dự phòng...")
+step("getrawmetatable", function()
+    if not (getrawmetatable and getnamecallmethod) then
+        log("getrawmetatable: KHÔNG THỂ (thiếu hàm)")
+        return
+    end
+    local mt = getrawmetatable(game)
+    local original = mt and mt.__namecall
+    if type(original) ~= "function" then log("không đọc được mt.__namecall") return end
+    local unlocked = false
+    if setreadonly then unlocked = pcall(setreadonly, mt, false)
+    elseif make_writeable then unlocked = pcall(make_writeable, mt) end
+    if not unlocked then log("getrawmetatable: không mở khóa ghi được metatable") return end
+    local bindable = Instance.new("BindableEvent")
+    local count = 0
+    local function handler(self, ...)
+        if self == bindable and getnamecallmethod() == "Fire" then count = count + 1 end
+        return original(self, ...)
+    end
+    local okSet = pcall(function() mt.__namecall = newcclosure and newcclosure(handler) or handler end)
+    if okSet then pcall(function() bindable:Fire(1) end) end
+    pcall(function() mt.__namecall = original end)
+    if setreadonly then pcall(setreadonly, mt, true) end
+    bindable:Destroy()
+    log("getrawmetatable dự phòng: " .. (okSet and (count >= 1 and "HOẠT ĐỘNG" or "ghi được nhưng không bắt được lệnh") or "không ghi được mt.__namecall"))
+end)
+
+log("")
+log("=== XONG ===")
+title.Text = "H-HUB EXECUTOR CHECK v1.1 · XONG - bấm SAO CHÉP rồi gửi lại"
+pcall(function()
+    if writefile then writefile("HHub_ExecutorCheck.txt", table.concat(lines, "\n")) end
+end)
+pcall(function()
+    if setclipboard then setclipboard(table.concat(lines, "\n")) end
+end)
